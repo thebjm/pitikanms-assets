@@ -17,7 +17,7 @@ services:
       retries: 20
 
   init:
-    image: theebjm/pitika-nms:${PITIKANMS_VERSION:-0.1.0}-api
+    image: theebjm/pitikanms:${PITIKANMS_VERSION:-0.1.0}-api
     depends_on:
       db:
         condition: service_healthy
@@ -34,7 +34,7 @@ services:
     restart: "no"
 
   api:
-    image: theebjm/pitika-nms:${PITIKANMS_VERSION:-0.1.0}-api
+    image: theebjm/pitikanms:${PITIKANMS_VERSION:-0.1.0}-api
     restart: unless-stopped
     depends_on:
       init:
@@ -64,7 +64,7 @@ services:
       - "162:1162/udp"
 
   web:
-    image: theebjm/pitika-nms:${PITIKANMS_VERSION:-0.1.0}-web
+    image: theebjm/pitikanms:${PITIKANMS_VERSION:-0.1.0}-web
     restart: unless-stopped
     depends_on: [api]
     ports:
