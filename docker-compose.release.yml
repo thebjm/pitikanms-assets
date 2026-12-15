@@ -1,0 +1,74 @@
+# PitikaNMS release install (Docker Hub images, no source needed).
+# PitikaNMS deployment (Milestone 9). Copy .env.example to .env first.
+services:
+  db:
+    image: timescale/timescaledb:2.15.3-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nms}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      POSTGRES_DB: ${POSTGRES_DB:-pitikanms}
+    volumes:
+      - pitikanms-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-nms}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  init:
+    image: theebjm/pitika-nms:${PITIKANMS_VERSION:-0.1.0}-api
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NMS_INIT_ADMIN_URL: postgresql://${POSTGRES_USER:-nms}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-pitikanms}
+      NMS_MIGRATIONS_DIR: /srv/db/migrations
+      NMS_DEFAULT_ORG_ID: ${NMS_DEFAULT_ORG_ID:-}
+      NMS_DEFAULT_SITE_ID: ${NMS_DEFAULT_SITE_ID:-}
+      NMS_TENANT_KEY_ID: ${NMS_TENANT_KEY_ID:-prod-key-1}
+      NMS_TENANT_SIGNING_KEY_HEX: ${NMS_TENANT_SIGNING_KEY_HEX:-}
+      NMS_ORG_NAME: ${NMS_ORG_NAME:-PitikaNMS}
+      NMS_API_DB_PASSWORD: ${NMS_API_DB_PASSWORD:-}
+    command: ["python", "-m", "app.init_db"]
+    restart: "no"
+
+  api:
+    image: theebjm/pitika-nms:${PITIKANMS_VERSION:-0.1.0}-api
+    restart: unless-stopped
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_ENABLED: "true"
+      DATABASE_URL: postgresql://nms_api:${NMS_API_DB_PASSWORD:?set NMS_API_DB_PASSWORD in deploy/.env}@db:5432/${POSTGRES_DB:-pitikanms}
+      NMS_DEFAULT_ORG_ID: ${NMS_DEFAULT_ORG_ID:-}
+      NMS_DEFAULT_SITE_ID: ${NMS_DEFAULT_SITE_ID:-}
+      NMS_TENANT_KEY_ID: ${NMS_TENANT_KEY_ID:-prod-key-1}
+      NMS_TENANT_SIGNING_KEY_HEX: ${NMS_TENANT_SIGNING_KEY_HEX:-}
+      NMS_ADMIN_EMAIL: ${NMS_ADMIN_EMAIL:-admin@pitikanms.local}
+      NMS_ADMIN_PASSWORD_HASH: ${NMS_ADMIN_PASSWORD_HASH:?set admin bcrypt hash in deploy/.env}
+      APP_JWT_SECRET: ${APP_JWT_SECRET:?set APP_JWT_SECRET in deploy/.env}
+      NMS_SNMP_COMMUNITY: ${NMS_SNMP_COMMUNITY:-}
+      NMS_SMTP_HOST: ${NMS_SMTP_HOST:-}
+      NMS_SMTP_PORT: ${NMS_SMTP_PORT:-587}
+      NMS_SMTP_USER: ${NMS_SMTP_USER:-}
+      NMS_SMTP_PASSWORD: ${NMS_SMTP_PASSWORD:-}
+      NMS_SMTP_FROM: ${NMS_SMTP_FROM:-}
+      NMS_ALERT_EMAIL_TO: ${NMS_ALERT_EMAIL_TO:-}
+    # LAN discovery/ICMP from container; host networking alternative
+    # documented in deploy/README.md.
+    cap_add: [NET_RAW]
+    ports:
+      - "514:5514/udp"
+      - "162:1162/udp"
+
+  web:
+    image: theebjm/pitika-nms:${PITIKANMS_VERSION:-0.1.0}-web
+    restart: unless-stopped
+    depends_on: [api]
+    ports:
+      - "${PITIKANMS_PORT:-8080}:80"
+
+volumes:
+  pitikanms-pgdata:
